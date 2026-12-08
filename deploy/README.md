@@ -12,9 +12,10 @@ push a main
       └─ image  (GitHub)   arma la imagen y la publica como ghcr.io/hsinyulin03/mza-agrotours-backend:<sha>
           └─ deploy (GitHub)   ssh → sudo /usr/local/bin/agrotours-deploy <sha>     (en la EC2)
                                  ├─ docker compose pull backend    (baja la imagen de ese sha)
-                                 ├─ guarda el tag actual en .env.prev y escribe el nuevo en .env
-                                 ├─ docker compose up -d           (recrea solo lo que cambió)
-                                 └─ espera hasta 180 s a que responda en 127.0.0.1:8080
+                                 ├─ escribe el tag nuevo en .env y hace docker compose up -d
+                                 ├─ espera hasta 180 s un 2XX de /actuator/health/readiness
+                                 ├─ si responde: guarda el tag en last-good-tag
+                                 └─ si no: vuelve al tag de last-good-tag y el job falla igual
 ```
 
 ```
@@ -252,7 +253,7 @@ Todos los comandos se corren desde `/opt/agrotours`.
 | Últimos logs | `sudo docker compose logs --tail 200 backend` |
 | Reiniciar el backend | `sudo docker compose restart backend` |
 | Versión deployada | `cat .env` |
-| Versión anterior | `cat .env.prev` |
+| Última versión que pasó el readiness check | `cat last-good-tag` |
 | Abrir redis-cli | `sudo docker compose exec redis redis-cli` |
 
 Después de editar `/etc/agrotours/agrotours.env`, un `restart` **no alcanza**: las variables se leen al crear el contenedor. Hay que recrearlo:
@@ -263,13 +264,13 @@ sudo docker compose up -d --force-recreate backend
 
 ### Volver a la versión anterior
 
-Volver atrás es deployar el sha anterior:
+Si un deploy no queda listo, el script vuelve solo a la versión de `last-good-tag` y el job queda en rojo igual. Para volver a mano a cualquier sha con imagen en GHCR:
 
 ```bash
-sudo /usr/local/bin/agrotours-deploy "$(cut -d= -f2 /opt/agrotours/.env.prev)"
+sudo /usr/local/bin/agrotours-deploy <sha>
 ```
 
-Sirve con cualquier sha que tenga imagen en GHCR, no solo el anterior. Si la versión nueva aplicó migraciones, la vieja tiene que seguir siendo compatible con el esquema nuevo.
+Si la versión nueva aplicó migraciones, la vieja tiene que seguir siendo compatible con el esquema nuevo: las migraciones siguen el patrón expand/contract, y la contracción (borrar o renombrar columnas) va en un deploy aparte.
 
 ### Limpieza de imágenes
 
@@ -314,7 +315,7 @@ En una PC x86 esto arma una imagen x86: sirve para probar en local, pero no para
 | `Permission denied (publickey)` | `authorized_keys` mal instalado (dueño o permisos) o `EC2_SSH_KEY` incompleto |
 | `sudo: a password is required` | falta `/etc/sudoers.d/agrotours-deploy` o el script no está en `/usr/local/bin/agrotours-deploy` |
 | `unauthorized` o `denied` al hacer pull | falta el `docker login ghcr.io` como root, o el token venció o no tiene `read:packages` |
-| `El backend no respondio en 180s` | revisar los logs que imprime el job: suele ser una variable faltante, RDS inaccesible (security group) o una migración de Flyway que falló |
+| `<sha> no quedó listo en 180s` | revisar los logs que imprime el job: suele ser una variable faltante, RDS inaccesible (security group) o una migración de Flyway que falló |
 | `Could not resolve placeholder '...'` en los logs | falta esa variable en `/etc/agrotours/agrotours.env` |
 | Error leyendo el JSON de Firebase | permisos del archivo: tiene que ser legible por el gid 10001 |
 | `No hay un usuario vigente con el UID de ADMIN_LIDER_FIREBASE_UID` | el UID está mal copiado o la cuenta no completó el registro en el front |
