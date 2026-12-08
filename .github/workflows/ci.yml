@@ -9,10 +9,11 @@ on:
 permissions:
   contents: read
 
-# A new push to the same branch makes the in-flight run obsolete.
+# A new push to the same branch makes the in-flight run obsolete,
+# except on main, where cancelling could kill a deploy mid-restart.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   # This is the gate. Make THIS the required status check in branch protection.
@@ -47,6 +48,67 @@ jobs:
           path: build/libs/*.jar
           if-no-files-found: error
           retention-days: 7
+
+  image:
+    name: Publish image
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # The EC2 is a t4g (Graviton, arm64): an image built on x86 would not run there.
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: backend-jar
+          path: dist
+
+      - name: Pick boot jar
+        run: |
+          mapfile -t jars < <(find dist -name '*.jar' ! -name '*-plain.jar')
+          if [ "${#jars[@]}" -ne 1 ]; then
+            echo "Expected exactly one boot jar, found: ${jars[*]}" >&2
+            exit 1
+          fi
+          mkdir context
+          mv "${jars[0]}" context/app.jar
+
+      - name: Build and push
+        env:
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${REPO,,}:$GITHUB_SHA"
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker build -f Dockerfile \
+            --label "org.opencontainers.image.source=https://github.com/$REPO" \
+            -t "$image" context
+          docker push "$image"
+
+  deploy:
+    name: Deploy to EC2
+    needs: image
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Pull image and restart
+        env:
+          TARGET: deploy@${{ vars.EC2_HOST }}
+        run: ssh "$TARGET" sudo /usr/local/bin/agrotours-deploy "$GITHUB_SHA"
 
   # Advisory only. Never blocks a merge.
   sonar:

@@ -19,8 +19,6 @@ import java.util.UUID;
 @Repository
 public interface EstablecimientoRepository extends BaseEntityRepository<Establecimiento, UUID> {
 
-    boolean existsByCuit(String cuit);
-
     @Query("select e from Establecimiento e join e.actividades a where a.id = :actId")
     Optional<Establecimiento> findEstablecimientoByActividadId(@Param("actId") UUID actId);
 

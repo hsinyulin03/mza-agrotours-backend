@@ -266,7 +266,7 @@ public class EstablecimientoService  {
      */
     // ALTA ESTABLECIMIENTO
     private void validarCuitDisponible(String cuit) {
-        if (cuit != null && establecimientoRepository.existsByCuit(cuit)) {
+        if (cuit != null && establecimientoRepository.existsByCuitAndFechaHoraBajaIsNull(cuit)) {
             throw new EntityAlreadyExistsException("Ya existe un establecimiento registrado con ese CUIT");
         }
     }
