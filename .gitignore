@@ -39,6 +39,9 @@ out/
 
 # Secrets
 firebase-service-account.json
+.env
+.env.*
+!.env.example
 
 ### JVM crash logs ###
 hs_err_pid*.log
