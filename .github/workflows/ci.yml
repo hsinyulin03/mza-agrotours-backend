@@ -35,10 +35,10 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      # Tests are skipped on purpose: the only test is BackendApplicationTests
-      # (@SpringBootTest), which needs Postgres, Redis and a real Firebase
-      # service-account file. Drop `-x test` once tests can run without them.
-      - name: Compile and assemble
+      # `build` also runs the tests. They start Postgres and RustFS with
+      # Testcontainers (the runner has Docker) and mock Firebase, so they need
+      # no secrets.
+      - name: Compile, test and assemble
         run: ./gradlew build --info
 
       - name: Upload boot jar
